@@ -6,8 +6,8 @@ import {
   recordSwipe,
   createMatch,
 } from "./swipes.services.js";
-import { toPublicProfile } from "../profile/publicProfile.js";
 import { User } from "../../db/schema.js";
+import { toPublicProfile } from "../profile/publicProfile.js";
 
 export const swipesRouter = Router();
 

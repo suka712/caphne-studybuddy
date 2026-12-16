@@ -9,7 +9,9 @@ import {
   uuid,
   pgEnum,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -97,19 +99,29 @@ export const dailyBatches = pgTable(
   (t) => [unique("daily_batches_user_date_unique").on(t.userId, t.batchDate)],
 );
 
-export const matches = pgTable("matches", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  matchedUserId: integer("matched_user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
-});
+export const matches = pgTable(
+  "matches",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    matchedUserId: integer("matched_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+  },
+  // One match per pair of people, whichever of them started it.
+  (t) => [
+    uniqueIndex("matches_pair_unique").on(
+      sql`LEAST(${t.userId}, ${t.matchedUserId})`,
+      sql`GREATEST(${t.userId}, ${t.matchedUserId})`,
+    ),
+  ],
+);
 
 export const messages = pgTable("messages", {
   id: serial("id").primaryKey(),

@@ -4,8 +4,8 @@ import {
   getRemainingCandidates,
   isInTodaysBatch,
   recordSwipe,
-  createMatch,
 } from "./swipes.services.js";
+import { findOrCreateMatch } from "../matches/matches.services.js";
 import { User } from "../../db/schema.js";
 
 export const swipesRouter = Router();
@@ -46,7 +46,7 @@ swipesRouter.post("/", requireAuth, async (req, res) => {
       return res.json({ decision: "pass" });
     }
 
-    const match = await createMatch(user.id, targetUserId);
+    const match = await findOrCreateMatch(user.id, targetUserId);
     res.json({ decision: "like", matched: true, match });
   } catch (e) {
     console.log(`Error recording swipe: ${e}`);

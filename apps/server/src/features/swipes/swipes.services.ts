@@ -140,12 +140,3 @@ export const recordSwipe = async (
     .values({ userId, targetUserId, decision })
     .onConflictDoNothing();
 };
-
-export const createMatch = async (userId: number, targetUserId: number) => {
-  const [match] = await db
-    .insert(matches)
-    .values({ userId, matchedUserId: targetUserId })
-    .returning();
-
-  return match;
-};

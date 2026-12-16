@@ -3,13 +3,46 @@ import { matches, messages, users, profiles } from "../../db/schema.js";
 import { and, count, eq, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { userIsOnline } from "../chat/socket.js";
 
+// The only place matches are inserted. Two people share at most one match, no
+// matter who started it; matches_pair_unique settles concurrent calls.
+export const findOrCreateMatch = async (
+  userId: number,
+  targetUserId: number,
+) => {
+  const [created] = await db
+    .insert(matches)
+    .values({ userId, matchedUserId: targetUserId })
+    .onConflictDoNothing()
+    .returning();
+
+  if (created) return created;
+
+  const [existing] = await db
+    .select()
+    .from(matches)
+    .where(
+      or(
+        and(eq(matches.userId, userId), eq(matches.matchedUserId, targetUserId)),
+        and(eq(matches.userId, targetUserId), eq(matches.matchedUserId, userId)),
+      ),
+    )
+    .limit(1);
+
+  return existing!;
+};
+
 export const generateMatch = async (userId: number) => {
   const existingMatches = await db
-    .select({ matchedUserId: matches.matchedUserId })
+    .select({ userId: matches.userId, matchedUserId: matches.matchedUserId })
     .from(matches)
-    .where(eq(matches.userId, userId));
+    .where(or(eq(matches.userId, userId), eq(matches.matchedUserId, userId)));
 
-  const excludeIds = [userId, ...existingMatches.map((m) => m.matchedUserId)];
+  const excludeIds = [
+    userId,
+    ...existingMatches.map((m) =>
+      m.userId === userId ? m.matchedUserId : m.userId,
+    ),
+  ];
 
   const [candidate] = await db
     .select()
@@ -22,12 +55,7 @@ export const generateMatch = async (userId: number) => {
     return null;
   }
 
-  const [newMatch] = await db
-    .insert(matches)
-    .values({ userId, matchedUserId: candidate.id })
-    .returning();
-
-  return newMatch;
+  return findOrCreateMatch(userId, candidate.id);
 };
 
 // Discover is a public directory (profiles opted in via isPublic), so
@@ -46,25 +74,7 @@ export const findOrCreatePublicMatch = async (
     return null;
   }
 
-  const [existing] = await db
-    .select()
-    .from(matches)
-    .where(
-      or(
-        and(eq(matches.userId, userId), eq(matches.matchedUserId, targetUserId)),
-        and(eq(matches.userId, targetUserId), eq(matches.matchedUserId, userId)),
-      ),
-    )
-    .limit(1);
-
-  if (existing) return existing;
-
-  const [newMatch] = await db
-    .insert(matches)
-    .values({ userId, matchedUserId: targetUserId })
-    .returning();
-
-  return newMatch;
+  return findOrCreateMatch(userId, targetUserId);
 };
 
 export const getAllMatches = async (userId: number) => {

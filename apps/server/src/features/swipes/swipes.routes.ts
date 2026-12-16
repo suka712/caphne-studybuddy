@@ -6,6 +6,7 @@ import {
   recordSwipe,
   createMatch,
 } from "./swipes.services.js";
+import { toPublicProfile } from "../profile/publicProfile.js";
 import { User } from "../../db/schema.js";
 
 export const swipesRouter = Router();
@@ -15,7 +16,7 @@ swipesRouter.get("/", requireAuth, async (req, res) => {
 
   try {
     const profiles = await getRemainingCandidates(user.id);
-    res.json({ profiles });
+    res.json({ profiles: profiles.map(toPublicProfile) });
   } catch (e) {
     console.log(`Error getting swipe batch: ${e}`);
     res.status(500).json({ error: "Something went wrong" });

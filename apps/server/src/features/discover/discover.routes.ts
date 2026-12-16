@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/requireAuth.js";
 import { getPublicProfiles, countPublicProfiles } from "./discover.services.js";
+import { toPublicProfile } from "../profile/publicProfile.js";
 
 export const discoverRouter = Router();
 
@@ -47,5 +48,7 @@ discoverRouter.get("/", requireAuth, async (req, res) => {
       }
     : null;
 
-  res.status(200).json({ profiles, nextCursor });
+  res
+    .status(200)
+    .json({ profiles: profiles.map(toPublicProfile), nextCursor });
 });

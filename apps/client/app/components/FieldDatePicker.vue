@@ -69,6 +69,8 @@ const handleChange = async (newDate: DateValue | undefined) => {
           :model-value="currentDate"
           :initial-focus="true"
           :default-placeholder="defaultPlaceholder"
+          :min-value="defaultPlaceholder.subtract({ years: 100 })"
+          :max-value="defaultPlaceholder"
           layout="month-and-year"
           @update:model-value="handleChange"
         />

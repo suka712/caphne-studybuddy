@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/accordion";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
+import { FieldError } from "@/components/ui/field";
 import {
   goalOptions,
   interestCategories,
@@ -119,80 +120,108 @@ const removeCustomTag = (tag: string) => {
 
 const photoUrl = ref("");
 const bio = ref("");
-const bioMaxLength = 200;
+const bioMaxLength = BIO_MAX_LENGTH;
 const bioLength = computed(() => bio.value.length);
 
 const showPublicProfile = ref(false);
 
-const canProceedScreen1 = computed(() => !!selectedGender.value);
-const canProceedScreen2 = computed(
-  () =>
-    displayName.value.trim() !== "" &&
-    selectedYear.value !== "" &&
-    selectedMajor.value !== "",
-);
-const canProceedScreen3 = computed(
-  () => selectedGoals.value.length > 0 && selectedVibes.value.length > 0,
-);
-const canProceedScreen4 = computed(() => selectedInterests.value.length > 0);
+const toIsoDate = (d: DateValue) =>
+  `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
 
-const { createProfile } = useProfile();
+const answers = computed<OnboardingAnswers>(() => ({
+  gender: selectedGender.value ?? "",
+  birthday: date.value ? toIsoDate(date.value) : null,
+  displayName: displayName.value,
+  year: selectedYear.value,
+  major: selectedMajor.value,
+  goals: selectedGoals.value,
+  vibes: selectedVibes.value,
+  interests: selectedInterests.value,
+  photoUrl: photoUrl.value,
+  bio: bio.value,
+}));
+
+const errors = ref<OnboardingErrors>({});
+
+// An error goes away as soon as its field is edited.
+watch(answers, (now, before) => {
+  for (const field of Object.keys(errors.value) as OnboardingField[]) {
+    if (now[field] !== before[field]) errors.value[field] = undefined;
+  }
+});
+
+const { createProfile, fetchProfile } = useProfile();
 
 const submitProfile = async () => {
   try {
-    const birthday = date.value
-      ? `${date.value.year}-${String(date.value.month).padStart(2, "0")}-${String(date.value.day).padStart(2, "0")}`
-      : null;
-
     await createProfile({
-      displayName: displayName.value,
-      gender: selectedGender.value!,
-      birthday,
-      year: selectedYear.value,
-      major: selectedMajor.value,
-      bio: bio.value.trim() || "",
+      ...answers.value,
+      displayName: displayName.value.trim(),
+      bio: bio.value.trim(),
       photoUrl: photoUrl.value.trim() || authUser.value?.oauthPhotoUrl || null,
       isPublic: showPublicProfile.value,
       notificationsEnabled: true,
-      goals: selectedGoals.value,
-      vibes: selectedVibes.value,
-      interests: selectedInterests.value,
     });
-    navigateTo("/profile");
+    await navigateTo("/profile");
   } catch (e) {
     console.error("Failed to create profile:", e);
+    await handleSubmitFailure(describeSubmitFailure(e));
     isLoading.value = false;
   }
 };
 
-const canProceedCurrentScreen = computed(() => {
-  switch (currentQuestion.value) {
-    case 1:
-      return canProceedScreen1.value;
-    case 2:
-      return canProceedScreen2.value;
-    case 3:
-      return canProceedScreen3.value;
-    case 4:
-      return canProceedScreen4.value;
-    default:
-      return true;
+const handleSubmitFailure = async (failure: SubmitFailure) => {
+  switch (failure.kind) {
+    case "profile-exists":
+      toast.info("You already have a profile");
+      await fetchProfile();
+      await navigateTo("/profile");
+      break;
+    case "signed-out":
+      // The landing page has no toaster, so stay here until they choose to go.
+      toast.error("You've been signed out. Sign in again to finish.", {
+        duration: Infinity,
+        action: { label: "Sign in", onClick: () => navigateTo("/") },
+      });
+      break;
+    case "invalid":
+      errors.value = failure.errors;
+      currentQuestion.value =
+        firstStepWithError(failure.errors) ?? currentQuestion.value;
+      toast.error("Please fix the highlighted answers");
+      break;
+    case "retry":
+      toast.error(failure.message);
+      break;
   }
-});
+};
+
+const isCheckingPhoto = ref(false);
 
 const onNext = async () => {
-  if (isLoading.value) {
+  if (isLoading.value || isCheckingPhoto.value) {
     return;
   }
-  if (!canProceedCurrentScreen.value) {
+
+  errors.value = validateStep(
+    currentQuestion.value,
+    answers.value,
+    toIsoDate(today(getLocalTimeZone())),
+  );
+  if (Object.keys(errors.value).length > 0) {
     return;
   }
 
   if (currentQuestion.value === 5) {
-    const isValid = await validatePhotoUrl(photoUrl.value);
-    if (!isValid) {
-      photoUrl.value = "";
-      toast.error("Could not load image from this URL");
+    isCheckingPhoto.value = true;
+    const photoLoads = await validatePhotoUrl(photoUrl.value.trim());
+    isCheckingPhoto.value = false;
+    if (!photoLoads) {
+      errors.value = {
+        photoUrl:
+          "We couldn't load an image from this link. Try another, or leave it blank.",
+      };
+      return;
     }
   }
 
@@ -207,10 +236,11 @@ const onNext = async () => {
 };
 
 const onPrevious = () => {
-  if (isLoading.value) {
+  if (isLoading.value || isCheckingPhoto.value) {
     return;
   }
   if (currentQuestion.value > 1) {
+    errors.value = {};
     currentQuestion.value--;
   }
 };
@@ -220,8 +250,9 @@ const stepNav = useStepNav();
 watchEffect(() => {
   stepNav.value = {
     canGoBack: currentQuestion.value > 1,
-    canGoNext: canProceedCurrentScreen.value,
-    isLoading: isLoading.value,
+    // Always tappable: tapping Next is what explains what's missing.
+    canGoNext: true,
+    isLoading: isLoading.value || isCheckingPhoto.value,
     isLastStep: currentQuestion.value === totalQuestion,
     onNext,
     onPrevious,
@@ -238,6 +269,7 @@ onMounted(async () => {
   await fetchUser();
 });
 
+const errorClass = "mt-2 text-xs font-bold text-left";
 const labelClass = "text-[11px] font-black uppercase tracking-widest text-muted-foreground/70 mb-2.5 block";
 const fieldClass =
   "h-12 w-full rounded-2xl border-primary/10 bg-secondary/50 px-4 font-bold text-sm focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:border-accent/40";
@@ -307,11 +339,14 @@ function pillClass(active: boolean) {
                 <span class="text-xs font-bold">{{ g.label }}</span>
               </button>
             </div>
+            <FieldError v-if="errors.gender" :class="errorClass">
+              {{ errors.gender }}
+            </FieldError>
           </div>
 
           <!-- Birthday -->
           <div class="w-full text-left">
-            <Label :class="labelClass">Birthday</Label>
+            <Label :class="labelClass">Birthday (optional)</Label>
             <Popover>
               <PopoverTrigger as-child>
                 <Button
@@ -337,10 +372,15 @@ function pillClass(active: boolean) {
                   v-model="date"
                   :initial-focus="true"
                   :default-placeholder="defaultPlaceholder"
+                  :min-value="defaultPlaceholder.subtract({ years: 100 })"
+                  :max-value="defaultPlaceholder"
                   layout="month-and-year"
                 />
               </PopoverContent>
             </Popover>
+            <FieldError v-if="errors.birthday" :class="errorClass">
+              {{ errors.birthday }}
+            </FieldError>
           </div>
         </div>
 
@@ -369,8 +409,13 @@ function pillClass(active: boolean) {
             <Input
               v-model="displayName"
               placeholder="Enter your name"
+              :maxlength="NAME_MAX_LENGTH"
+              :aria-invalid="!!errors.displayName"
               :class="fieldClass"
             />
+            <FieldError v-if="errors.displayName" :class="errorClass">
+              {{ errors.displayName }}
+            </FieldError>
           </div>
 
           <!-- Year -->
@@ -390,6 +435,9 @@ function pillClass(active: boolean) {
                 </SelectItem>
               </SelectContent>
             </Select>
+            <FieldError v-if="errors.year" :class="errorClass">
+              {{ errors.year }}
+            </FieldError>
           </div>
 
           <!-- Major -->
@@ -412,6 +460,9 @@ function pillClass(active: boolean) {
                 </SelectGroup>
               </SelectContent>
             </Select>
+            <FieldError v-if="errors.major" :class="errorClass">
+              {{ errors.major }}
+            </FieldError>
           </div>
         </div>
 
@@ -449,6 +500,9 @@ function pillClass(active: boolean) {
                 <span class="text-sm font-bold">{{ goal.label }}</span>
               </button>
             </div>
+            <FieldError v-if="errors.goals" :class="errorClass">
+              {{ errors.goals }}
+            </FieldError>
           </div>
 
           <!-- Vibe -->
@@ -466,6 +520,9 @@ function pillClass(active: boolean) {
                 {{ vibe }}
               </Badge>
             </div>
+            <FieldError v-if="errors.vibes" :class="errorClass">
+              {{ errors.vibes }}
+            </FieldError>
           </div>
         </div>
 
@@ -489,6 +546,9 @@ function pillClass(active: boolean) {
           </h1>
 
           <div class="w-full text-left">
+            <FieldError v-if="errors.interests" :class="cn(errorClass, 'mt-0 mb-3')">
+              {{ errors.interests }}
+            </FieldError>
             <Accordion
               type="multiple"
               class="w-full"
@@ -608,12 +668,15 @@ function pillClass(active: boolean) {
                 />
               </div>
             </div>
-            <Label :class="labelClass">Link to your profile picture</Label>
+            <Label :class="labelClass">Link to your profile picture (optional)</Label>
             <Textarea
               v-model="photoUrl"
               class="w-full rounded-2xl border-primary/10 bg-secondary/50 font-bold text-sm min-h-16 resize-none focus-visible:ring-2 focus-visible:ring-accent/40"
               placeholder="https://my.profile/aBCDeXe123"
             />
+            <FieldError v-if="errors.photoUrl" :class="errorClass">
+              {{ errors.photoUrl }}
+            </FieldError>
           </div>
 
           <!-- Bio -->
@@ -640,6 +703,9 @@ function pillClass(active: boolean) {
               :maxlength="bioMaxLength"
               class="w-full resize-none rounded-2xl border-primary/10 bg-secondary/50 font-medium text-sm focus-visible:ring-2 focus-visible:ring-accent/40"
             />
+            <FieldError v-if="errors.bio" :class="errorClass">
+              {{ errors.bio }}
+            </FieldError>
           </div>
         </div>
 

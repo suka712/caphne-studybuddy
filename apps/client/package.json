@@ -8,7 +8,8 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@caphne/shared": "workspace:^",

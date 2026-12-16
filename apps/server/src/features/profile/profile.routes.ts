@@ -5,9 +5,15 @@ import { profiles } from "../../db/schema.js";
 import { eq } from "drizzle-orm";
 import type { User } from "../../db/schema.js";
 import { validateBody } from "../../middleware/validateBody.js";
-import { Static, Type } from "typebox";
+import type { Static } from "typebox";
 import { generateMatch } from "../matches/matches.services.js";
 import { matchConfig } from "../../config/matchConfig.js";
+import {
+  createProfileSchema,
+  profileMessages,
+  rejectFutureBirthday,
+  updateProfileSchema,
+} from "./profile.validation.js";
 
 export const profileRouter = Router();
 
@@ -30,27 +36,15 @@ profileRouter.get("/", requireAuth, async (req, res) => {
   return res.json(profile || null);
 });
 
-const createProfileSchema = Type.Object({
-  displayName: Type.String({ minLength: 1 }),
-  gender: Type.String({ minLength: 1 }),
-  birthday: Type.Optional(
-    Type.Union([Type.String({ format: "date" }), Type.Null()]),
-  ),
-  year: Type.String({ minLength: 1, maxLength: 20 }),
-  major: Type.String({ minLength: 1 }),
-  bio: Type.Optional(Type.String()),
-  photoUrl: Type.Optional(Type.Union([Type.String(), Type.Null()])),
-  isPublic: Type.Boolean(),
-  notificationsEnabled: Type.Optional(Type.Boolean()),
-  goals: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
-  vibes: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
-  interests: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
-});
+// Drizzle wraps the Postgres error, so the code can sit on the cause.
+const isUniqueViolation = (e: any) =>
+  e?.code === "23505" || e?.cause?.code === "23505";
 
 profileRouter.post(
   "/",
   requireAuth,
-  validateBody(createProfileSchema),
+  validateBody(createProfileSchema, profileMessages),
+  rejectFutureBirthday,
   async (req, res) => {
     const authUser = req.user as User;
     const {
@@ -87,34 +81,38 @@ profileRouter.post(
         })
         .returning();
     } catch (e) {
-      if ((e instanceof Error && "code" in e) || (e as any).code === "23505") {
+      if (isUniqueViolation(e)) {
         console.error(
           `Duplicate Error creating profile for user ID ${authUser.id}:`,
           e,
         );
-        return res.status(409).json({ message: "Profile already exist" });
+        return res.status(409).json({ message: "You already have a profile" });
       }
       console.error(`Error creating profile for user ID ${authUser.id}:`, e);
-      return res.status(500).json({ created: created });
+      return res.status(500).json({ message: "Something went wrong" });
     }
 
     console.log(`User with ID ${authUser.id} added profile`);
 
-    // Three initial matches
-    for (let i = 0; i < matchConfig.initialMatch; i++) {
-      await generateMatch(authUser.id);
+    // Three initial matches. The profile is already saved, so a failure here
+    // must not be reported as a failed signup.
+    try {
+      for (let i = 0; i < matchConfig.initialMatch; i++) {
+        await generateMatch(authUser.id);
+      }
+    } catch (e) {
+      console.error(`Error creating matches for user ID ${authUser.id}:`, e);
     }
 
     return res.status(201).json(created);
   },
 );
 
-const updateProfileSchema = Type.Partial(createProfileSchema);
-
 profileRouter.put(
   "/",
   requireAuth,
-  validateBody(updateProfileSchema),
+  validateBody(updateProfileSchema, profileMessages),
+  rejectFutureBirthday,
   async (req, res) => {
     const authUser = req.user as User;
     const updates = req.body;

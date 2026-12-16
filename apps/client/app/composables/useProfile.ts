@@ -22,19 +22,23 @@ export const useProfile = () => {
     public: { apiBase },
   } = useRuntimeConfig();
 
-  const fetchProfile = async () => {
+  // Resolves to false when the request failed, which is not the same as the
+  // user having no profile (profile is null, resolves to true).
+  const fetchProfile = async (): Promise<boolean> => {
     if (profile.value) {
-      return;
+      return true;
     }
 
     try {
-      const data = await $fetch<Profile>(`${apiBase}/profile`, {
+      const data = await $fetch<Profile | null>(`${apiBase}/profile`, {
         credentials: "include",
       });
-      
+
       profile.value = data;
+      return true;
     } catch (e) {
       console.log("Failed to fetch profile:", e);
+      return false;
     } finally {
       isCheckingProfile.value = false;
     }

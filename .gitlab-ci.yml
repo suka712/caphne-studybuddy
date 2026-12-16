@@ -74,6 +74,23 @@ build-server:
   script:
     - pnpm --filter server build
 
+test:
+  stage: checks
+  extends: .node
+  services:
+    - name: postgres:17-alpine
+      alias: postgres
+    - name: redis:7-alpine
+      alias: redis
+  variables:
+    POSTGRES_USER: test
+    POSTGRES_PASSWORD: test
+    POSTGRES_DB: test
+    TEST_DATABASE_URL: postgresql://test:test@postgres:5432/test
+    TEST_REDIS_URL: redis://redis:6379/15
+  script:
+    - pnpm -r test
+
 # ---------------------------------------------------------------------------
 # Terraform (mirror of apply-infra.yml + pr-infra-plan.yml)
 # ---------------------------------------------------------------------------

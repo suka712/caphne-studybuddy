@@ -94,6 +94,16 @@ pnpm --filter=server db:seed      # optional — demo data
 pnpm dev
 ```
 
+### Tests
+
+Server tests run against real Postgres and Redis. Each file creates and drops its own database; the Redis database you point at is flushed.
+
+```bash
+TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/postgres \
+TEST_REDIS_URL=redis://localhost:6379/15 \
+pnpm -r test
+```
+
 Other scripts: `pnpm dev:client`, `pnpm dev:server`, `pnpm lint`, `pnpm check-types`, `pnpm format`.
 
 ---
